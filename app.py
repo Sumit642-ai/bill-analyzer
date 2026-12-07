@@ -118,6 +118,7 @@ CHARGE_LABELS = {    # field: label alternatives (we read the LAST number on the
     "duty":           [r"electricity duty", r"\bduty\b", r"विद्युत शुल्क", r"वीज शुल्क"],
     "fuel_charge":    [r"fuel (?:adjustment|surcharge|cost)", r"\bFPPC?A\b", r"\bFAC\b", r"ईंधन", r"इंधन"],
     "dg_charge":      [r"\bDG\b.*charges?", r"diesel"],
+    "wheeling_charge": [r"wheeling", r"व्हीलिंग", r"वहीलिंग", r"व्हिलिंग"],
     "arrears":        [r"arrears?", r"previous balance", r"balance b/?f", r"outstanding", r"बकाया", r"थकबाकी"],
     "late_fee":       [r"late payment(?! .*if paid)", r"delayed payment", r"\bL\.?P\.?S\b", r"\bD\.?P\.?S\b",
                        r"विलंब"],
@@ -128,7 +129,7 @@ CHARGE_LABELS = {    # field: label alternatives (we read the LAST number on the
                        r"\btotal\b(?! consumption)"],
 }
 ENERGY_LABELS = [r"energy charges?", r"\benergy\b.*(?:kwh|kvah)", r"ऊर्जा शुल्क", r"ऊर्जा प्रभार", r"वीज आकार"]
-NOT_ENERGY = r"duty|fuel|शुल्क अधिभार|विद्युत शुल्क"   # lines that mention energy but aren't energy charges
+NOT_ENERGY = r"duty|fuel|wheeling|व्हीलिंग|शुल्क अधिभार|विद्युत शुल्क"   # lines that mention energy but aren't energy charges
 
 DATE_LABELS = {
     "bill_month": [r"bill(?:ing)? month", r"bill for(?: the month of)?", r"billing period",
@@ -252,8 +253,8 @@ def parse_bill(text: str) -> dict:
         if m and amount is not None:
             qty, unit, rate = to_number(m.group(1)), m.group(2), to_number(m.group(3))
             bill["rate_lines"].append({"line": line.strip(), "qty": qty, "unit": unit, "rate": rate, "amount": amount})
-            if re.search(r"\bDG\b|diesel", line, re.IGNORECASE):
-                continue   # DG units are counted separately, not as grid energy
+            if re.search(r"\bDG\b|diesel|wheeling|व्हीलिंग|वहीलिंग", line, re.IGNORECASE):
+                continue   # DG and wheeling are separate charges, not grid energy
             if unit.lower() in ("kwh", "kvah"):
                 energy_total += amount
                 energy_qty += qty
@@ -281,7 +282,7 @@ def parse_bill(text: str) -> dict:
     bill["meter_count"] = len(re.findall(r"meter (?:no|number|sr\.? no)", text, re.IGNORECASE))
     bill["mf"] = bill["mf"] or 1.0
     # A charge line that isn't printed at all means zero
-    for optional in ["excess_penalty", "pf_surcharge", "fuel_charge", "dg_charge", "arrears", "late_fee", "rebate"]:
+    for optional in ["excess_penalty", "pf_surcharge", "fuel_charge", "dg_charge", "wheeling_charge", "arrears", "late_fee", "rebate"]:
         if bill[optional] is None:
             bill[optional] = 0.0
     return bill
@@ -449,7 +450,7 @@ def check_bill(bill: dict, prev: dict | None, today: date) -> list[dict]:
                          f"(Duty rules differ by state; confirm the rate.)", bill["duty"] - expected)
 
     adds = ["energy_charge", "demand_charge", "excess_penalty", "pf_surcharge", "duty",
-            "fuel_charge", "dg_charge", "arrears", "late_fee"]
+            "fuel_charge", "dg_charge", "wheeling_charge", "arrears", "late_fee"]
     if bill["total"] is not None and all(bill[k] is not None for k in adds):
         line_sum = sum(bill[k] for k in adds) - bill["rebate"]
         if abs(line_sum - bill["total"]) > TOLERANCE_RS:
